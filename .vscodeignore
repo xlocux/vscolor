@@ -1,0 +1,4 @@
+swatches/**
+*.vsix
+.vscode/**
+.gitignore

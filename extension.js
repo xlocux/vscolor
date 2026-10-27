@@ -1,0 +1,519 @@
+'use strict';
+
+const vscode = require('vscode');
+const fs = require('fs');
+const path = require('path');
+
+const PRESETS = [
+  { name: 'Rosso', color: '#c62828' },
+  { name: 'Arancione', color: '#e65100' },
+  { name: 'Giallo', color: '#f9a825' },
+  { name: 'Verde', color: '#2e7d32' },
+  { name: 'Verde acqua', color: '#00796b' },
+  { name: 'Azzurro', color: '#0277bd' },
+  { name: 'Blu', color: '#283593' },
+  { name: 'Viola', color: '#6a1b9a' },
+  { name: 'Magenta', color: '#ad1457' },
+  { name: 'Marrone', color: '#5d4037' },
+  { name: 'Ardesia', color: '#455a64' },
+  { name: 'Nero', color: '#212121' }
+];
+
+const MAX_RECENTS = 8;
+const RECENTS_KEY = 'vscolor.recents';
+
+// ---------------------------------------------------------------------------
+// Color helpers
+// ---------------------------------------------------------------------------
+
+function normalizeHex(value) {
+  if (typeof value !== 'string') return undefined;
+  let v = value.trim().replace(/^#/, '');
+  if (/^[0-9a-f]{3}$/i.test(v)) v = v.split('').map((c) => c + c).join('');
+  return /^[0-9a-f]{6}$/i.test(v) ? '#' + v.toLowerCase() : undefined;
+}
+
+function hexToRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function rgbToHex(rgb) {
+  return '#' + rgb.map((x) => Math.round(Math.max(0, Math.min(255, x))).toString(16).padStart(2, '0')).join('');
+}
+
+function mix(hex, otherHex, amount) {
+  const a = hexToRgb(hex);
+  const b = hexToRgb(otherHex);
+  return rgbToHex(a.map((x, i) => x + (b[i] - x) * amount));
+}
+
+function hslToHex(h, s, l) {
+  const k = (n) => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return rgbToHex([f(0) * 255, f(8) * 255, f(4) * 255]);
+}
+
+function hueOf(hex) {
+  const [r, g, b] = hexToRgb(hex).map((x) => x / 255);
+  const max = Math.max(r, g, b);
+  const d = max - Math.min(r, g, b);
+  if (d === 0) return undefined;
+  let h;
+  if (max === r) h = ((g - b) / d) % 6;
+  else if (max === g) h = (b - r) / d + 2;
+  else h = (r - g) / d + 4;
+  return (h * 60 + 360) % 360;
+}
+
+function luminance(hex) {
+  const [r, g, b] = hexToRgb(hex).map((c) => {
+    c /= 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+// White text unless the background is light enough that dark text reads clearly better.
+function contrastText(hex) {
+  return luminance(hex) > 0.25 ? '#1e1e1e' : '#ffffff';
+}
+
+// Random pleasant color, choosing the hue farthest from the recently used ones.
+function randomColor(recents) {
+  const used = recents.map(hueOf).filter((h) => h !== undefined);
+  let best;
+  let bestDistance = -1;
+  for (let i = 0; i < 12; i++) {
+    const h = Math.random() * 360;
+    const distance = used.length
+      ? Math.min(...used.map((u) => Math.min(Math.abs(h - u), 360 - Math.abs(h - u))))
+      : 0;
+    if (distance > bestDistance) {
+      bestDistance = distance;
+      best = h;
+    }
+  }
+  return hslToHex(best, 0.55 + Math.random() * 0.2, 0.35 + Math.random() * 0.12);
+}
+
+// ---------------------------------------------------------------------------
+// workbench.colorCustomizations
+// ---------------------------------------------------------------------------
+
+function buildCustomizations(base, elements) {
+  const fg = contrastText(base);
+  const dim = fg + '99';
+  const result = {};
+  if (elements.titleBar) {
+    Object.assign(result, {
+      'titleBar.activeBackground': base,
+      'titleBar.activeForeground': fg,
+      'titleBar.inactiveBackground': base + 'cc',
+      'titleBar.inactiveForeground': dim,
+      'titleBar.border': base,
+      'window.activeBorder': base,
+      'window.inactiveBorder': base + 'cc'
+    });
+  }
+  if (elements.activityBar) {
+    Object.assign(result, {
+      'activityBar.background': base,
+      'activityBar.foreground': fg,
+      'activityBar.inactiveForeground': dim,
+      'activityBar.activeBorder': fg,
+      'activityBarBadge.background': fg,
+      'activityBarBadge.foreground': base
+    });
+  }
+  if (elements.statusBar) {
+    const remote = mix(base, '#000000', 0.25);
+    Object.assign(result, {
+      'statusBar.background': base,
+      'statusBar.foreground': fg,
+      'statusBar.border': base,
+      'statusBarItem.hoverBackground': fg + '26',
+      'statusBarItem.remoteBackground': remote,
+      'statusBarItem.remoteForeground': contrastText(remote)
+    });
+  }
+  return result;
+}
+
+const MANAGED_KEYS = new Set(
+  Object.keys(buildCustomizations('#000000', { titleBar: true, activityBar: true, statusBar: true }))
+);
+
+function enabledElements() {
+  const cfg = vscode.workspace.getConfiguration('vscolor');
+  return {
+    titleBar: cfg.get('titleBar', true),
+    activityBar: cfg.get('activityBar', true),
+    statusBar: cfg.get('statusBar', true)
+  };
+}
+
+function hasWorkspace() {
+  return Boolean((vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length) || vscode.workspace.workspaceFile);
+}
+
+function ensureWorkspace() {
+  if (hasWorkspace()) return true;
+  vscode.window.showWarningMessage(
+    'VSColor: apri una cartella o un workspace. Il colore viene salvato nelle impostazioni del workspace, così ogni finestra ha il suo.'
+  );
+  return false;
+}
+
+function currentColor() {
+  const inspected = vscode.workspace.getConfiguration('vscolor').inspect('color');
+  return normalizeHex(inspected && inspected.workspaceValue);
+}
+
+function sameObject(a, b) {
+  const ka = Object.keys(a);
+  return ka.length === Object.keys(b).length && ka.every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
+}
+
+async function writeColor(color) {
+  const config = vscode.workspace.getConfiguration();
+  const inspected = config.inspect('workbench.colorCustomizations');
+  const existing = (inspected && inspected.workspaceValue) || {};
+
+  // Keep whatever the user customized by hand, replace only our keys.
+  const next = {};
+  for (const [key, value] of Object.entries(existing)) {
+    if (!MANAGED_KEYS.has(key)) next[key] = value;
+  }
+  if (color) Object.assign(next, buildCustomizations(color, enabledElements()));
+
+  if (!sameObject(existing, next)) {
+    await config.update(
+      'workbench.colorCustomizations',
+      Object.keys(next).length ? next : undefined,
+      vscode.ConfigurationTarget.Workspace
+    );
+  }
+  if (currentColor() !== (color || undefined)) {
+    await vscode.workspace
+      .getConfiguration('vscolor')
+      .update('color', color || undefined, vscode.ConfigurationTarget.Workspace);
+  }
+}
+
+// Settings writes are serialized; while one is running only the latest request is kept,
+// so dragging in the picker never piles up writes.
+let pending;
+let draining;
+
+function applyColor(color) {
+  pending = { color: color || null };
+  if (!draining) {
+    draining = (async () => {
+      try {
+        while (pending) {
+          const next = pending.color;
+          pending = undefined;
+          await writeColor(next);
+        }
+      } finally {
+        draining = undefined;
+      }
+    })();
+  }
+  return draining;
+}
+
+function showError(err) {
+  vscode.window.showErrorMessage(`VSColor: impossibile salvare il colore — ${err && err.message ? err.message : err}`);
+}
+
+// ---------------------------------------------------------------------------
+// Extension
+// ---------------------------------------------------------------------------
+
+function activate(context) {
+  const statusItem = vscode.window.createStatusBarItem('vscolor.status', vscode.StatusBarAlignment.Right, 1000);
+  statusItem.name = 'VSColor';
+  statusItem.command = 'vscolor.pick';
+  context.subscriptions.push(statusItem);
+
+  let panel;
+
+  const getRecents = () => context.globalState.get(RECENTS_KEY, []).map(normalizeHex).filter(Boolean);
+
+  async function addRecent(color) {
+    const recents = [color, ...getRecents().filter((c) => c !== color)].slice(0, MAX_RECENTS);
+    await context.globalState.update(RECENTS_KEY, recents);
+  }
+
+  function updateStatusBar() {
+    const show = vscode.workspace.getConfiguration('vscolor').get('showStatusBarItem', true);
+    if (!show) {
+      statusItem.hide();
+      return;
+    }
+    const color = currentColor();
+    statusItem.text = '$(symbol-color)';
+    statusItem.tooltip = color
+      ? `VSColor: ${color} — clic per cambiare colore`
+      : 'VSColor: clic per colorare questa finestra';
+    statusItem.show();
+  }
+
+  function postState() {
+    if (!panel) return;
+    panel.webview.postMessage({
+      type: 'state',
+      color: currentColor() || null,
+      presets: PRESETS,
+      recents: getRecents()
+    });
+  }
+
+  async function setColor(color) {
+    await applyColor(color);
+    if (color) await addRecent(color);
+    updateStatusBar();
+    postState();
+  }
+
+  // Small SVG swatches used as quick pick icons. They live inside the extension folder,
+  // which the workbench is always allowed to load images from.
+  function swatchIcon(color) {
+    try {
+      const dir = path.join(context.extensionPath, 'swatches');
+      const file = path.join(dir, `${color.slice(1)}.svg`);
+      if (!fs.existsSync(file)) {
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(
+          file,
+          `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">` +
+            `<circle cx="8" cy="8" r="7" fill="${color}" stroke="#8080807f" stroke-width="1"/></svg>`
+        );
+      }
+      return vscode.Uri.file(file);
+    } catch {
+      return new vscode.ThemeIcon('circle-filled');
+    }
+  }
+
+  async function pickColor() {
+    if (!ensureWorkspace()) return;
+
+    const original = currentColor();
+    const recents = getRecents().filter((c) => !PRESETS.some((p) => p.color === c));
+    const presetName = (c) => (PRESETS.find((p) => p.color === c) || {}).name;
+
+    const baseItems = [
+      { label: 'Color picker…', description: 'qualsiasi colore', iconPath: new vscode.ThemeIcon('symbol-color'), action: 'picker' },
+      { label: 'Colore casuale', iconPath: new vscode.ThemeIcon('sync'), action: 'random' }
+    ];
+    if (original) {
+      baseItems.push({ label: 'Rimuovi colore', description: original, iconPath: new vscode.ThemeIcon('close'), action: 'clear' });
+    }
+    if (recents.length) {
+      baseItems.push({ label: 'Recenti', kind: vscode.QuickPickItemKind.Separator });
+      baseItems.push(...recents.map((c) => ({ label: c, iconPath: swatchIcon(c), color: c })));
+    }
+    baseItems.push({ label: 'Predefiniti', kind: vscode.QuickPickItemKind.Separator });
+    baseItems.push(
+      ...PRESETS.map((p) => ({
+        label: p.name,
+        description: p.color + (p.color === original ? '  (attuale)' : ''),
+        iconPath: swatchIcon(p.color),
+        color: p.color
+      }))
+    );
+
+    const qp = vscode.window.createQuickPick();
+    qp.title = 'VSColor — colore di questa finestra';
+    qp.placeholder = 'Frecce = anteprima · Invio = conferma · Esc = annulla · oppure scrivi un colore (es. #1e88e5)';
+    qp.matchOnDescription = true;
+    qp.items = baseItems;
+
+    let previewTimer;
+    let previewed = false;
+    let accepted = false;
+
+    const preview = (color) => {
+      clearTimeout(previewTimer);
+      previewTimer = setTimeout(() => {
+        previewed = true;
+        applyColor(color).catch(showError);
+      }, 120);
+    };
+
+    qp.onDidChangeValue((value) => {
+      // Accept "#abc", "#aabbcc" or "aabbcc", so words like "bad" are not mistaken for colors.
+      const typed = value.trim();
+      const hex = typed.startsWith('#') || typed.length === 6 ? normalizeHex(typed) : undefined;
+      if (hex) {
+        const name = presetName(hex);
+        qp.items = [
+          { label: `Usa ${hex}`, description: name, iconPath: swatchIcon(hex), color: hex, alwaysShow: true },
+          ...baseItems
+        ];
+      } else {
+        qp.items = baseItems;
+      }
+    });
+
+    qp.onDidChangeActive(([item]) => {
+      if (item && item.color) preview(item.color);
+    });
+
+    qp.onDidAccept(async () => {
+      const item = qp.selectedItems[0] || qp.activeItems[0];
+      if (!item) return;
+      accepted = true;
+      clearTimeout(previewTimer);
+      qp.hide();
+      try {
+        if (item.color) {
+          await setColor(item.color);
+          return;
+        }
+        if (previewed) await applyColor(original);
+        if (item.action === 'picker') openPicker();
+        else if (item.action === 'random') await setColor(randomColor(getRecents()));
+        else if (item.action === 'clear') await setColor(null);
+      } catch (err) {
+        showError(err);
+      }
+    });
+
+    qp.onDidHide(() => {
+      clearTimeout(previewTimer);
+      if (!accepted && previewed) applyColor(original).catch(showError);
+      qp.dispose();
+    });
+
+    qp.show();
+  }
+
+  function openPicker() {
+    if (!ensureWorkspace()) return;
+    if (panel) {
+      panel.reveal();
+      return;
+    }
+    const media = vscode.Uri.joinPath(context.extensionUri, 'media');
+    panel = vscode.window.createWebviewPanel('vscolor.picker', 'VSColor', vscode.ViewColumn.Active, {
+      enableScripts: true,
+      localResourceRoots: [media]
+    });
+    panel.webview.html = pickerHtml(panel.webview, media);
+
+    // Colors picked by dragging go to the recents only once, when the user leaves the picker.
+    let lastPicked;
+    const rememberPicked = () => {
+      if (lastPicked) addRecent(lastPicked);
+      lastPicked = undefined;
+    };
+    panel.onDidChangeViewState((e) => e.webviewPanel.visible || rememberPicked(), null, context.subscriptions);
+    panel.onDidDispose(
+      () => {
+        rememberPicked();
+        panel = undefined;
+      },
+      null,
+      context.subscriptions
+    );
+
+    panel.webview.onDidReceiveMessage(
+      async (msg) => {
+        try {
+          if (msg.type === 'ready') {
+            postState();
+          } else if (msg.type === 'set') {
+            const color = normalizeHex(msg.color);
+            if (!color) return;
+            lastPicked = color;
+            await applyColor(color);
+            updateStatusBar();
+          } else if (msg.type === 'random') {
+            lastPicked = undefined;
+            await setColor(randomColor(getRecents()));
+          } else if (msg.type === 'clear') {
+            lastPicked = undefined;
+            await setColor(null);
+          }
+        } catch (err) {
+          showError(err);
+        }
+      },
+      null,
+      context.subscriptions
+    );
+  }
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('vscolor.pick', pickColor),
+    vscode.commands.registerCommand('vscolor.openPicker', openPicker),
+    vscode.commands.registerCommand('vscolor.random', () => {
+      if (ensureWorkspace()) setColor(randomColor(getRecents())).catch(showError);
+    }),
+    vscode.commands.registerCommand('vscolor.clear', () => {
+      if (ensureWorkspace()) setColor(null).catch(showError);
+    }),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (!e.affectsConfiguration('vscolor')) return;
+      updateStatusBar();
+      // Re-apply when the user toggles which parts to color or edits vscolor.color by hand.
+      // Ignored while we are writing ourselves, otherwise our own echo would override newer requests.
+      const color = currentColor();
+      if (color && !draining) applyColor(color).catch(showError);
+    })
+  );
+
+  updateStatusBar();
+}
+
+function pickerHtml(webview, media) {
+  const nonce = Array.from({ length: 32 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
+  const css = webview.asWebviewUri(vscode.Uri.joinPath(media, 'picker.css'));
+  const js = webview.asWebviewUri(vscode.Uri.joinPath(media, 'picker.js'));
+  return `<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}';">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="${css}">
+  <title>VSColor</title>
+</head>
+<body>
+  <main>
+    <div id="preview" class="preview">
+      <span id="previewText">Nessun colore</span>
+    </div>
+
+    <div id="sv" class="sv" tabindex="0" aria-label="Saturazione e luminosità">
+      <div id="svThumb" class="thumb"></div>
+    </div>
+    <input id="hue" class="hue" type="range" min="0" max="359" step="1" aria-label="Tonalità">
+
+    <div class="row">
+      <input id="hex" class="hex" type="text" maxlength="7" spellcheck="false" placeholder="#rrggbb" aria-label="Colore esadecimale">
+      <button id="random" title="Colore casuale">Casuale</button>
+      <button id="clear" class="secondary" title="Torna ai colori del tema">Rimuovi</button>
+    </div>
+
+    <h2>Predefiniti</h2>
+    <div id="presets" class="swatches"></div>
+
+    <h2 id="recentsTitle" hidden>Recenti</h2>
+    <div id="recents" class="swatches"></div>
+
+    <p class="hint">Il colore si applica subito a questa finestra e viene salvato nelle impostazioni del workspace.</p>
+  </main>
+  <script nonce="${nonce}" src="${js}"></script>
+</body>
+</html>`;
+}
+
+function deactivate() {}
+
+module.exports = { activate, deactivate };

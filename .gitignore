@@ -1,0 +1,4 @@
+node_modules/
+*.vsix
+swatches/
+.vscode/settings.json

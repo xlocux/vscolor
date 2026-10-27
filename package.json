@@ -1,0 +1,93 @@
+{
+  "name": "vscolor",
+  "displayName": "VSColor",
+  "description": "Colora ogni finestra di VS Code (barra del titolo, activity bar, status bar) per distinguerle a colpo d'occhio.",
+  "version": "0.1.0",
+  "publisher": "local",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xlocux/vscolor.git"
+  },
+  "homepage": "https://github.com/xlocux/vscolor#readme",
+  "bugs": {
+    "url": "https://github.com/xlocux/vscolor/issues"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "color",
+    "window",
+    "titlebar",
+    "statusbar",
+    "workspace"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "vscolor.pick",
+        "title": "Cambia colore finestra",
+        "category": "VSColor",
+        "icon": "$(symbol-color)"
+      },
+      {
+        "command": "vscolor.openPicker",
+        "title": "Apri color picker",
+        "category": "VSColor"
+      },
+      {
+        "command": "vscolor.random",
+        "title": "Colore casuale",
+        "category": "VSColor"
+      },
+      {
+        "command": "vscolor.clear",
+        "title": "Rimuovi colore",
+        "category": "VSColor"
+      }
+    ],
+    "configuration": {
+      "title": "VSColor",
+      "properties": {
+        "vscolor.color": {
+          "type": "string",
+          "default": "",
+          "format": "color-hex",
+          "scope": "window",
+          "description": "Colore di questa finestra (#rrggbb). Viene letto solo dalle impostazioni del workspace."
+        },
+        "vscolor.titleBar": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Colora la barra del titolo."
+        },
+        "vscolor.activityBar": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Colora la activity bar (la barra verticale con le icone)."
+        },
+        "vscolor.statusBar": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "description": "Colora la status bar."
+        },
+        "vscolor.showStatusBarItem": {
+          "type": "boolean",
+          "default": true,
+          "description": "Mostra il pulsante VSColor nella status bar."
+        }
+      }
+    }
+  }
+}
