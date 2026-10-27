@@ -2,3 +2,4 @@ swatches/**
 *.vsix
 .vscode/**
 .gitignore
+images/**

@@ -4,6 +4,8 @@ Give every VS Code window its own color so you can tell them apart at a glance.
 
 If you keep several VS Code windows open (for example a backend, a frontend and an infra project), VSColor colors the **title bar**, **activity bar** and **status bar** of each window. You pick the color from a quick menu with live preview or from a full color picker, and it's saved per project.
 
+![Three VS Code windows in the Windows taskbar preview, colored green, blue and orange by VSColor](images/screenshot.png)
+
 > The extension's UI (command names, menus, picker) is in Italian. This README gives the English meaning next to each label.
 
 ---
