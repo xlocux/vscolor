@@ -21,6 +21,7 @@ If you keep several VS Code windows open (for example a backend, a frontend and 
 - **Readable text**: white or dark text is chosen automatically based on the background.
 - **Saved per project**: when you reopen the folder, the color is still there.
 - **Non-destructive**: any `workbench.colorCustomizations` you added yourself are left untouched.
+- **Colors by git branch**: `main` always red, `develop` always blue, `hotfix/*` orange… with defaults you can edit from a menu. See [Colors by git branch](#colors-by-git-branch).
 - **No dependencies, no build step**: plain JavaScript, about 15 KB.
 
 ---
@@ -38,7 +39,7 @@ If you keep several VS Code windows open (for example a backend, a frontend and 
 git clone https://github.com/xlocux/vscolor.git
 cd vscolor
 npx @vscode/vsce package
-code --install-extension vscolor-0.1.0.vsix
+code --install-extension vscolor-0.2.0.vsix
 ```
 
 If the 🎨 button doesn't appear in the status bar, reload the window: `Ctrl+Shift+P` → **Developer: Reload Window**.
@@ -50,7 +51,7 @@ Pull the latest changes, then build and install again with `--force`:
 ```powershell
 git pull
 npx @vscode/vsce package
-code --install-extension vscolor-0.1.0.vsix --force
+code --install-extension vscolor-0.2.0.vsix --force
 ```
 
 ### Uninstall
@@ -105,6 +106,59 @@ In each window, click 🎨 and pick a different color, or just use **Colore casu
 
 ---
 
+## Colors by git branch
+
+VSColor can also color the window according to the **git branch** you are on, so you notice at a glance that you are on `main` before committing.
+
+By default only the **status bar** follows the branch. The title bar and activity bar keep the window's own color, so two windows that are both on `main` don't end up identical: the status bar is red in both, but you still tell them apart by the rest.
+
+![Three windows on main: red status bar everywhere, different window colors](images/branch-same.png)
+
+When you switch branch, the status bar changes right away:
+
+![The same window on main, develop and hotfix/login: red, blue and orange status bar](images/branch-switch.png)
+
+> The two images above are illustrations drawn with the colors VSColor applies, not captures of VS Code.
+
+### Default rules
+
+| Branch | Color |
+| --- | --- |
+| `main`, `master` | red |
+| `dev`, `develop` | blue |
+| `release/*` | purple |
+| `hotfix/*` | orange |
+| `feature/*` | green |
+
+`*` is a wildcard and the first matching rule wins. Branches with no rule keep the window color.
+
+### Edit the rules from a menu
+
+Click the 🎨 button and choose **Colori per branch…** (Colors per branch), or run **VSColor: Colori per branch** from the Command Palette. From there you can:
+
+- **Aggiungi regola…** (Add rule): the branch name is pre-filled with the current one, then pick a color from the presets or type a hex.
+- Click a rule to **change its color** or **remove it**.
+- **Parti colorate dal branch…** (Parts colored by the branch): choose which of title bar, activity bar and status bar follow the branch.
+
+Rules are saved in your **User** settings, so they apply to every window.
+
+### Edit the rules in settings.json
+
+```jsonc
+{
+  "vscolor.branchColors": {
+    "main": "#b71c1c",      // change a default
+    "master": null,         // turn a default off
+    "staging": "#00796b"    // add your own
+  },
+  "vscolor.branchElements": ["statusBar", "activityBar"]
+}
+```
+
+Your entries are merged with the defaults. Rules are matched in order, defaults first, so put specific names before broad patterns.
+
+---
+
 ## Commands
 
 Open the Command Palette (`Ctrl+Shift+P`) and type `VSColor`:
@@ -115,6 +169,7 @@ Open the Command Palette (`Ctrl+Shift+P`) and type `VSColor`:
 | `VSColor: Apri color picker` | Open color picker | Full color picker |
 | `VSColor: Colore casuale` | Random color | Applies a random color immediately |
 | `VSColor: Rimuovi colore` | Remove color | Removes this window's color |
+| `VSColor: Colori per branch` | Colors per branch | Menu to add, change and remove branch rules |
 
 ### Keyboard shortcut
 
@@ -127,7 +182,7 @@ VSColor doesn't add a default shortcut, to avoid clashing with other extensions 
 ]
 ```
 
-Command IDs: `vscolor.pick`, `vscolor.openPicker`, `vscolor.random`, `vscolor.clear`.
+Command IDs: `vscolor.pick`, `vscolor.openPicker`, `vscolor.random`, `vscolor.clear`, `vscolor.branches`.
 
 ---
 
@@ -139,9 +194,11 @@ Command IDs: `vscolor.pick`, `vscolor.openPicker`, `vscolor.random`, `vscolor.cl
 | `vscolor.activityBar` | `true` | Color the activity bar (the vertical icon bar) |
 | `vscolor.statusBar` | `true` | Color the status bar |
 | `vscolor.showStatusBarItem` | `true` | Show the 🎨 button in the status bar |
+| `vscolor.branchColors` | see [defaults](#default-rules) | Branch pattern → color. `*` is a wildcard, first match wins, `null` turns a default off |
+| `vscolor.branchElements` | `["statusBar"]` | Which parts take the branch color: `titleBar`, `activityBar`, `statusBar` |
 | `vscolor.color` | — | The color of this window. VSColor sets it for you, and it's only read from workspace settings. |
 
-You can set the first four in your **User** settings to apply them to every window, or in **Workspace** settings to change them for a single project. When you change them, the current color is re-applied right away.
+You can set all of them except `vscolor.color` in your **User** settings to apply them to every window, or in **Workspace** settings to change them for a single project. When you change them, the current color is re-applied right away.
 
 You can also edit `vscolor.color` by hand in `.vscode/settings.json` (for example `"vscolor.color": "#2e7d32"`). The window updates as soon as you save the file.
 
