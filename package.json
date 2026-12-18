@@ -89,13 +89,21 @@
         },
         "vscolor.branchColors": {
           "type": "object",
-          "default": {},
+          "default": {
+            "main": "#c62828",
+            "master": "#c62828",
+            "dev": "#1565c0",
+            "develop": "#1565c0",
+            "release/*": "#6a1b9a",
+            "hotfix/*": "#e65100",
+            "feature/*": "#2e7d32"
+          },
           "scope": "window",
           "additionalProperties": {
-            "type": "string",
+            "type": ["string", "null"],
             "format": "color-hex"
           },
-          "markdownDescription": "Colori per branch git: pattern → colore. `*` è un jolly, vale la prima voce che corrisponde e colora solo le parti scelte in `vscolor.branchElements` (default: status bar), il resto resta del colore della finestra. Esempio: `{ \"main\": \"#c62828\", \"develop\": \"#1565c0\", \"hotfix/*\": \"#e65100\" }`"
+          "markdownDescription": "Colori per branch git: pattern → colore. `*` è un jolly, vale la prima voce che corrisponde e colora solo le parti scelte in `vscolor.branchElements` (default: status bar), il resto resta del colore della finestra. Le tue voci si sommano a quelle predefinite; per disattivarne una mettila a `null`."
         },
         "vscolor.branchElements": {
           "type": "array",

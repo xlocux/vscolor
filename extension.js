@@ -188,7 +188,7 @@ function branchColor() {
   const map = vscode.workspace.getConfiguration('vscolor').get('branchColors', {});
   for (const [pattern, value] of Object.entries(map || {})) {
     const re = new RegExp('^' + pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$');
-    if (re.test(currentBranch)) return normalizeHex(value);
+    if (normalizeHex(value) && re.test(currentBranch)) return normalizeHex(value);
   }
   return undefined;
 }
@@ -453,7 +453,11 @@ function activate(context) {
     const cfg = vscode.workspace.getConfiguration('vscolor');
     const save = (key, value) => cfg.update(key, value, vscode.ConfigurationTarget.Global);
     for (;;) {
-      const rules = { ...((cfg.inspect('branchColors') || {}).globalValue || {}) };
+      // Defaults and user values are merged by VS Code; a default is removed by overriding it with null.
+      const inspected = cfg.inspect('branchColors') || {};
+      const own = inspected.globalValue || {};
+      const defaults = inspected.defaultValue || {};
+      const rules = Object.fromEntries(Object.entries({ ...defaults, ...own }).filter(([, c]) => normalizeHex(c)));
       const items = [
         { label: 'Aggiungi regola…', iconPath: new vscode.ThemeIcon('add'), action: 'add' },
         { label: 'Parti colorate dal branch…', description: branchElementsList().join(', ') || 'nessuna', iconPath: new vscode.ThemeIcon('layout'), action: 'elements' }
@@ -480,7 +484,7 @@ function activate(context) {
         });
         if (!pattern) continue;
         const color = await pickHex(`Colore per ${pattern.trim()}`, rules[pattern.trim()]);
-        if (color) await save('branchColors', { ...rules, [pattern.trim()]: color });
+        if (color) await save('branchColors', { ...own, [pattern.trim()]: color });
       } else if (it.action === 'elements') {
         const names = { titleBar: 'Barra del titolo', activityBar: 'Activity bar', statusBar: 'Status bar' };
         const on = branchElementsList();
@@ -496,11 +500,13 @@ function activate(context) {
         );
         if (!act) continue;
         if (act.a === 'del') {
-          delete rules[it.pattern];
-          await save('branchColors', Object.keys(rules).length ? rules : undefined);
+          const next = { ...own };
+          if (it.pattern in defaults) next[it.pattern] = null;
+          else delete next[it.pattern];
+          await save('branchColors', Object.keys(next).length ? next : undefined);
         } else {
           const color = await pickHex(`Colore per ${it.pattern}`, normalizeHex(rules[it.pattern]));
-          if (color) await save('branchColors', { ...rules, [it.pattern]: color });
+          if (color) await save('branchColors', { ...own, [it.pattern]: color });
         }
       }
     }
