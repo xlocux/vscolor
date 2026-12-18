@@ -154,6 +154,15 @@ function enabledElements() {
   };
 }
 
+function branchElementsList() {
+  return vscode.workspace.getConfiguration('vscolor').get('branchElements', ['statusBar']);
+}
+
+function branchElements() {
+  const list = branchElementsList();
+  return { titleBar: list.includes('titleBar'), activityBar: list.includes('activityBar'), statusBar: list.includes('statusBar') };
+}
+
 function hasWorkspace() {
   return Boolean((vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length) || vscode.workspace.workspaceFile);
 }
@@ -171,6 +180,19 @@ function currentColor() {
   return normalizeHex(inspected && inspected.workspaceValue);
 }
 
+// branchColors maps glob patterns ("*" wildcard) to colors; the first matching entry wins.
+let currentBranch;
+
+function branchColor() {
+  if (!currentBranch) return undefined;
+  const map = vscode.workspace.getConfiguration('vscolor').get('branchColors', {});
+  for (const [pattern, value] of Object.entries(map || {})) {
+    const re = new RegExp('^' + pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$');
+    if (re.test(currentBranch)) return normalizeHex(value);
+  }
+  return undefined;
+}
+
 function sameObject(a, b) {
   const ka = Object.keys(a);
   return ka.length === Object.keys(b).length && ka.every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
@@ -186,7 +208,19 @@ async function writeColor(color) {
   for (const [key, value] of Object.entries(existing)) {
     if (!MANAGED_KEYS.has(key)) next[key] = value;
   }
-  if (color) Object.assign(next, buildCustomizations(color, enabledElements()));
+  // The branch color paints only vscolor.branchElements; the rest keeps the window's own color,
+  // so two windows on the same branch stay tellable apart.
+  const enabled = enabledElements();
+  const byBranch = branchColor();
+  const branchOn = byBranch ? branchElements() : {};
+  const windowOn = {};
+  for (const k of Object.keys(enabled)) windowOn[k] = enabled[k] && !branchOn[k];
+  if (color) Object.assign(next, buildCustomizations(color, windowOn));
+  if (byBranch) {
+    const on = {};
+    for (const k of Object.keys(enabled)) on[k] = enabled[k] && Boolean(branchOn[k]);
+    Object.assign(next, buildCustomizations(byBranch, on));
+  }
 
   if (!sameObject(existing, next)) {
     await config.update(
@@ -255,10 +289,13 @@ function activate(context) {
       return;
     }
     const color = currentColor();
+    const byBranch = branchColor();
     statusItem.text = '$(symbol-color)';
-    statusItem.tooltip = color
-      ? `VSColor: ${color} — clic per cambiare colore`
-      : 'VSColor: clic per colorare questa finestra';
+    statusItem.tooltip = byBranch
+      ? `VSColor: ${byBranch} dal branch "${currentBranch}"`
+      : color
+        ? `VSColor: ${color} — clic per cambiare colore`
+        : 'VSColor: clic per colorare questa finestra';
     statusItem.show();
   }
 
@@ -310,6 +347,7 @@ function activate(context) {
       { label: 'Color picker…', description: 'qualsiasi colore', iconPath: new vscode.ThemeIcon('symbol-color'), action: 'picker' },
       { label: 'Colore casuale', iconPath: new vscode.ThemeIcon('sync'), action: 'random' }
     ];
+    baseItems.push({ label: 'Colori per branch…', description: currentBranch ? `branch: ${currentBranch}${branchColor() ? ' → ' + branchColor() : ''}` : 'regole per main, develop, hotfix/*…', iconPath: new vscode.ThemeIcon('git-branch'), action: 'branches' });
     if (original) {
       baseItems.push({ label: 'Rimuovi colore', description: original, iconPath: new vscode.ThemeIcon('close'), action: 'clear' });
     }
@@ -379,6 +417,7 @@ function activate(context) {
         if (item.action === 'picker') openPicker();
         else if (item.action === 'random') await setColor(randomColor(getRecents()));
         else if (item.action === 'clear') await setColor(null);
+        else if (item.action === 'branches') await manageBranches();
       } catch (err) {
         showError(err);
       }
@@ -391,6 +430,80 @@ function activate(context) {
     });
 
     qp.show();
+  }
+
+  async function pickHex(title, current) {
+    const items = PRESETS.map((p) => ({ label: p.name, description: p.color, iconPath: swatchIcon(p.color), color: p.color }));
+    items.push({ label: 'Altro…', description: 'esadecimale', iconPath: new vscode.ThemeIcon('symbol-color'), custom: true });
+    const it = await vscode.window.showQuickPick(items, { title });
+    if (!it) return undefined;
+    if (!it.custom) return it.color;
+    const v = await vscode.window.showInputBox({
+      title,
+      value: current,
+      prompt: '#rrggbb',
+      validateInput: (x) => (normalizeHex(x) ? undefined : 'Colore non valido')
+    });
+    return normalizeHex(v);
+  }
+
+  // Rules live in the user settings (shared by all windows). shortcut: rules defined only in
+  // workspace settings are not listed here, and order (first match wins) is edited in settings.json.
+  async function manageBranches() {
+    const cfg = vscode.workspace.getConfiguration('vscolor');
+    const save = (key, value) => cfg.update(key, value, vscode.ConfigurationTarget.Global);
+    for (;;) {
+      const rules = { ...((cfg.inspect('branchColors') || {}).globalValue || {}) };
+      const items = [
+        { label: 'Aggiungi regola…', iconPath: new vscode.ThemeIcon('add'), action: 'add' },
+        { label: 'Parti colorate dal branch…', description: branchElementsList().join(', ') || 'nessuna', iconPath: new vscode.ThemeIcon('layout'), action: 'elements' }
+      ];
+      const entries = Object.entries(rules);
+      if (entries.length) items.push({ label: 'Regole', kind: vscode.QuickPickItemKind.Separator });
+      items.push(...entries.map(([pattern, color]) => ({
+        label: pattern,
+        description: color + (pattern === currentBranch ? '  (branch attuale)' : ''),
+        iconPath: normalizeHex(color) ? swatchIcon(normalizeHex(color)) : new vscode.ThemeIcon('warning'),
+        pattern
+      })));
+      const it = await vscode.window.showQuickPick(items, {
+        title: `VSColor — colori per branch${currentBranch ? ` (ora: ${currentBranch})` : ''}`,
+        placeHolder: 'Un pattern può usare * (es. hotfix/*)'
+      });
+      if (!it) return;
+      if (it.action === 'add') {
+        const pattern = await vscode.window.showInputBox({
+          title: 'Branch o pattern',
+          value: currentBranch || '',
+          prompt: 'Es. main, develop, hotfix/*',
+          validateInput: (x) => (x.trim() ? undefined : 'Obbligatorio')
+        });
+        if (!pattern) continue;
+        const color = await pickHex(`Colore per ${pattern.trim()}`, rules[pattern.trim()]);
+        if (color) await save('branchColors', { ...rules, [pattern.trim()]: color });
+      } else if (it.action === 'elements') {
+        const names = { titleBar: 'Barra del titolo', activityBar: 'Activity bar', statusBar: 'Status bar' };
+        const on = branchElementsList();
+        const picked = await vscode.window.showQuickPick(
+          Object.entries(names).map(([k, label]) => ({ label, key: k, picked: on.includes(k) })),
+          { canPickMany: true, title: 'Parti che prendono il colore del branch', placeHolder: 'Le altre restano del colore della finestra' }
+        );
+        if (picked) await save('branchElements', picked.map((x) => x.key));
+      } else {
+        const act = await vscode.window.showQuickPick(
+          [{ label: 'Cambia colore', a: 'edit' }, { label: 'Rimuovi regola', a: 'del' }],
+          { title: it.pattern }
+        );
+        if (!act) continue;
+        if (act.a === 'del') {
+          delete rules[it.pattern];
+          await save('branchColors', Object.keys(rules).length ? rules : undefined);
+        } else {
+          const color = await pickHex(`Colore per ${it.pattern}`, normalizeHex(rules[it.pattern]));
+          if (color) await save('branchColors', { ...rules, [it.pattern]: color });
+        }
+      }
+    }
   }
 
   function openPicker() {
@@ -452,6 +565,7 @@ function activate(context) {
   context.subscriptions.push(
     vscode.commands.registerCommand('vscolor.pick', pickColor),
     vscode.commands.registerCommand('vscolor.openPicker', openPicker),
+    vscode.commands.registerCommand('vscolor.branches', () => manageBranches().catch(showError)),
     vscode.commands.registerCommand('vscolor.random', () => {
       if (ensureWorkspace()) setColor(randomColor(getRecents())).catch(showError);
     }),
@@ -464,11 +578,37 @@ function activate(context) {
       // Re-apply when the user toggles which parts to color or edits vscolor.color by hand.
       // Ignored while we are writing ourselves, otherwise our own echo would override newer requests.
       const color = currentColor();
-      if (color && !draining) applyColor(color).catch(showError);
+      if (!draining && (color || branchColor() || e.affectsConfiguration('vscolor.branchColors'))) {
+        applyColor(color).catch(showError);
+      }
     })
   );
 
+  watchBranch(context, () => {
+    updateStatusBar();
+    applyColor(currentColor()).catch(showError);
+  });
+
   updateStatusBar();
+}
+
+// Follows the checked-out branch through the built-in git extension; calls onChange when it changes.
+async function watchBranch(context, onChange) {
+  const ext = vscode.extensions.getExtension('vscode.git');
+  if (!ext) return;
+  const git = (ext.isActive ? ext.exports : await ext.activate()).getAPI(1);
+  const refresh = () => {
+    // shortcut: only the first repository is followed, extend for multi-root with several repos.
+    const repo = git.repositories[0];
+    const name = repo && repo.state.HEAD && repo.state.HEAD.name;
+    if (name === currentBranch) return;
+    currentBranch = name;
+    onChange();
+  };
+  const watch = (repo) => context.subscriptions.push(repo.state.onDidChange(refresh));
+  git.repositories.forEach(watch);
+  context.subscriptions.push(git.onDidOpenRepository((repo) => { watch(repo); refresh(); }));
+  refresh();
 }
 
 function pickerHtml(webview, media) {

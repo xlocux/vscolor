@@ -2,7 +2,7 @@
   "name": "vscolor",
   "displayName": "VSColor",
   "description": "Colora ogni finestra di VS Code (barra del titolo, activity bar, status bar) per distinguerle a colpo d'occhio.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "local",
   "license": "MIT",
   "repository": {
@@ -44,6 +44,11 @@
         "category": "VSColor"
       },
       {
+        "command": "vscolor.branches",
+        "title": "Colori per branch",
+        "category": "VSColor"
+      },
+      {
         "command": "vscolor.random",
         "title": "Colore casuale",
         "category": "VSColor"
@@ -81,6 +86,24 @@
           "default": true,
           "scope": "window",
           "description": "Colora la status bar."
+        },
+        "vscolor.branchColors": {
+          "type": "object",
+          "default": {},
+          "scope": "window",
+          "additionalProperties": {
+            "type": "string",
+            "format": "color-hex"
+          },
+          "markdownDescription": "Colori per branch git: pattern → colore. `*` è un jolly, vale la prima voce che corrisponde e colora solo le parti scelte in `vscolor.branchElements` (default: status bar), il resto resta del colore della finestra. Esempio: `{ \"main\": \"#c62828\", \"develop\": \"#1565c0\", \"hotfix/*\": \"#e65100\" }`"
+        },
+        "vscolor.branchElements": {
+          "type": "array",
+          "default": ["statusBar"],
+          "scope": "window",
+          "items": { "enum": ["titleBar", "activityBar", "statusBar"] },
+          "uniqueItems": true,
+          "description": "Quali parti prendono il colore del branch. Le altre mantengono il colore della finestra."
         },
         "vscolor.showStatusBarItem": {
           "type": "boolean",
