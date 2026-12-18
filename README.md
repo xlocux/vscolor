@@ -4,7 +4,9 @@ Give every VS Code window its own color so you can tell them apart at a glance.
 
 If you keep several VS Code windows open (for example a backend, a frontend and an infra project), VSColor colors the **title bar**, **activity bar** and **status bar** of each window. You pick the color from a quick menu with live preview or from a full color picker, and it's saved per project.
 
-![Three VS Code windows in the Windows taskbar preview, colored green, blue and orange by VSColor](images/screenshot.png)
+![Three VS Code windows colored green, blue and orange by VSColor](images/screenshot.png)
+
+> The images in this README are illustrations drawn with the colors VSColor applies, not captures of VS Code.
 
 > The extension's UI (command names, menus, picker) is in Italian. This README gives the English meaning next to each label.
 
@@ -117,8 +119,6 @@ By default only the **status bar** follows the branch. The title bar and activit
 When you switch branch, the status bar changes right away:
 
 ![The same window on main, develop and hotfix/login: red, blue and orange status bar](images/branch-switch.png)
-
-> The two images above are illustrations drawn with the colors VSColor applies, not captures of VS Code.
 
 ### Default rules
 
