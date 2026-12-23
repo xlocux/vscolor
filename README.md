@@ -34,7 +34,14 @@ If you keep several VS Code windows open (for example a backend, a frontend and 
 ### Requirements
 
 - VS Code **1.90** or newer
-- [Node.js](https://nodejs.org/) (only to build the `.vsix` package)
+- [Node.js](https://nodejs.org/) (only to build the package from source)
+
+### Download and install
+
+1. Download the `.vsix` file from the [latest release](https://github.com/xlocux/vscolor/releases/latest).
+2. In VS Code, press `Ctrl+Shift+P`, run **Extensions: Install from VSIX...** and choose the file.
+
+If the 🎨 button doesn't appear in the status bar, reload the window: `Ctrl+Shift+P` → **Developer: Reload Window**.
 
 ### Build and install from source
 
@@ -45,11 +52,9 @@ npx @vscode/vsce package
 code --install-extension vscolor-0.3.1.vsix
 ```
 
-If the 🎨 button doesn't appear in the status bar, reload the window: `Ctrl+Shift+P` → **Developer: Reload Window**.
-
 ### Update
 
-Pull the latest changes, then build and install again with `--force`:
+Download and install the new `.vsix` the same way. If you build from source, pull the latest changes, then build and install again with `--force`:
 
 ```powershell
 git pull
@@ -172,6 +177,24 @@ If you are logged in to [Claude Code](https://claude.com/claude-code) with a Cla
 | `W ◔ 37% · mar 01:00` | Week: share used, and when it resets |
 
 A counter turns red from 90%. It shows `?` when the last reading is over an hour old or from before a reset; the tooltip says when it was read and why the update failed.
+
+### Set up the counters
+
+1. Install [Claude Code](https://claude.com/claude-code), on the same computer as VSColor.
+2. Run `claude` in a terminal, type `/login` and sign in with your **Claude plan account**. An API key doesn't work: it has no session or weekly limits to show.
+3. Wait up to a minute: the counters appear next to the 🎨 button. There is nothing to configure in VSColor.
+
+If they don't appear or show `?`:
+
+| Problem | What to do |
+| --- | --- |
+| No counters | Click 🎨 and check that **Consumo Claude** is ticked (☑) |
+| Still no counters | Check that `.credentials.json` exists in `~/.claude` (`%USERPROFILE%\.claude` on Windows). If not, repeat step 2. On macOS the login may be in the Keychain, which VSColor does not read |
+| You use `CLAUDE_CONFIG_DIR` | VS Code must see the variable too: set it for your user, then restart VS Code |
+| `?`, and the tooltip says `login scaduto` (login expired) | Send a message in Claude Code to renew the login. The counters update within a minute |
+| `?` with another error | Usually the network or the service: VSColor tries again every 10 minutes |
+
+### How the counters work
 
 - Usage is read every 10 minutes, once for all windows.
 - VSColor reads Claude Code's login from `~/.claude/.credentials.json` (or `CLAUDE_CONFIG_DIR`) and sends the token only to `api.anthropic.com`. It never stores, changes or renews it: an expired login is renewed the next time you use Claude Code.
