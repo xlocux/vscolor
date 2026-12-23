@@ -3,6 +3,7 @@
 const vscode = require('vscode');
 const fs = require('fs');
 const path = require('path');
+const { readUsage, counter } = require('./usage');
 
 const PRESETS = [
   { name: 'Rosso', color: '#c62828' },
@@ -273,6 +274,8 @@ function activate(context) {
   statusItem.command = 'vscolor.pick';
   context.subscriptions.push(statusItem);
 
+  const updateUsage = watchUsage(context);
+
   let panel;
 
   const getRecents = () => context.globalState.get(RECENTS_KEY, []).map(normalizeHex).filter(Boolean);
@@ -348,6 +351,10 @@ function activate(context) {
       { label: 'Colore casuale', iconPath: new vscode.ThemeIcon('sync'), action: 'random' }
     ];
     baseItems.push({ label: 'Colori per branch…', description: currentBranch ? `branch: ${currentBranch}${branchColor() ? ' → ' + branchColor() : ''}` : 'regole per main, develop, hotfix/*…', iconPath: new vscode.ThemeIcon('git-branch'), action: 'branches' });
+    const usageOn = () => vscode.workspace.getConfiguration('vscolor').get('showClaudeUsage', true);
+    const usageLabel = (on) => `${on ? '☑' : '☐'} Consumo Claude`;
+    const usageItem = { label: usageLabel(usageOn()), description: 'sessione e settimana nella status bar', action: 'usage' };
+    baseItems.push(usageItem);
     if (original) {
       baseItems.push({ label: 'Rimuovi colore', description: original, iconPath: new vscode.ThemeIcon('close'), action: 'clear' });
     }
@@ -405,6 +412,18 @@ function activate(context) {
     qp.onDidAccept(async () => {
       const item = qp.selectedItems[0] || qp.activeItems[0];
       if (!item) return;
+      if (item.action === 'usage') {
+        // A checkbox: the menu stays open.
+        try {
+          await vscode.workspace.getConfiguration('vscolor').update('showClaudeUsage', !usageOn(), vscode.ConfigurationTarget.Global);
+          usageItem.label = usageLabel(usageOn());
+          qp.items = baseItems;
+          qp.activeItems = [usageItem];
+        } catch (err) {
+          vscode.window.showErrorMessage(`VSColor: impossibile salvare l'impostazione — ${err.message}`);
+        }
+        return;
+      }
       accepted = true;
       clearTimeout(previewTimer);
       qp.hide();
@@ -581,6 +600,7 @@ function activate(context) {
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (!e.affectsConfiguration('vscolor')) return;
       updateStatusBar();
+      if (e.affectsConfiguration('vscolor.showClaudeUsage')) updateUsage();
       // Re-apply when the user toggles which parts to color or edits vscolor.color by hand.
       // Ignored while we are writing ourselves, otherwise our own echo would override newer requests.
       const color = currentColor();
@@ -596,6 +616,45 @@ function activate(context) {
   });
 
   updateStatusBar();
+}
+
+// Claude plan usage, one counter per limit: the 5 hour session and the week. Returns the refresh function.
+function watchUsage(context) {
+  const time = { hour: '2-digit', minute: '2-digit' };
+  const counters = [
+    { key: 'session', label: '', name: 'Claude: sessione', format: time, priority: 1002 },
+    { key: 'week', label: 'W ', name: 'Claude: settimana', format: { weekday: 'short', ...time }, priority: 1001 }
+  ].map((c) => {
+    const item = vscode.window.createStatusBarItem(`vscolor.usage.${c.key}`, vscode.StatusBarAlignment.Right, c.priority);
+    item.name = c.name;
+    context.subscriptions.push(item);
+    return { ...c, item };
+  });
+  const cacheFile = path.join(context.globalStorageUri.fsPath, 'usage.json');
+  const enabled = () => vscode.workspace.getConfiguration('vscolor').get('showClaudeUsage', true);
+
+  async function update() {
+    const usage = enabled() ? await readUsage(cacheFile) : undefined;
+    for (const { key, label, name, format, item } of counters) {
+      const c = usage && enabled() && counter(usage[key], usage.at, Date.now(), format);
+      if (!c) {
+        item.hide();
+        continue;
+      }
+      item.text = label + c.text;
+      item.backgroundColor = c.alarm ? new vscode.ThemeColor('statusBarItem.errorBackground') : undefined;
+      item.tooltip =
+        `${name}, quota usata e reset — letto alle ${new Date(usage.at).toLocaleTimeString('it-IT', time)}` +
+        (usage.error ? `\nUltimo aggiornamento non riuscito: ${usage.error}` : '');
+      item.show();
+    }
+  }
+
+  const refresh = () => update().catch((err) => console.error('VSColor: consumo Claude', err));
+  const timer = setInterval(refresh, 60000);
+  context.subscriptions.push({ dispose: () => clearInterval(timer) });
+  refresh();
+  return refresh;
 }
 
 // Follows the checked-out branch through the built-in git extension; calls onChange when it changes.

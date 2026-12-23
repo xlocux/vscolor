@@ -3,3 +3,4 @@ swatches/**
 .vscode/**
 .gitignore
 images/**
+*.test.js

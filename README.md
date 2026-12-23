@@ -24,7 +24,8 @@ If you keep several VS Code windows open (for example a backend, a frontend and 
 - **Saved per project**: when you reopen the folder, the color is still there.
 - **Non-destructive**: any `workbench.colorCustomizations` you added yourself are left untouched.
 - **Colors by git branch**: `main` always red, `develop` always blue, `hotfix/*` orange… with defaults you can edit from a menu. See [Colors by git branch](#colors-by-git-branch).
-- **No dependencies, no build step**: plain JavaScript, about 15 KB.
+- **Claude plan usage** in the status bar: 5-hour session and week. See [Claude usage counters](#claude-usage-counters).
+- **No dependencies, no build step**: plain JavaScript, about 23 KB packaged.
 
 ---
 
@@ -41,7 +42,7 @@ If you keep several VS Code windows open (for example a backend, a frontend and 
 git clone https://github.com/xlocux/vscolor.git
 cd vscolor
 npx @vscode/vsce package
-code --install-extension vscolor-0.2.0.vsix
+code --install-extension vscolor-0.3.1.vsix
 ```
 
 If the 🎨 button doesn't appear in the status bar, reload the window: `Ctrl+Shift+P` → **Developer: Reload Window**.
@@ -53,7 +54,7 @@ Pull the latest changes, then build and install again with `--force`:
 ```powershell
 git pull
 npx @vscode/vsce package
-code --install-extension vscolor-0.2.0.vsix --force
+code --install-extension vscolor-0.3.1.vsix --force
 ```
 
 ### Uninstall
@@ -82,6 +83,8 @@ The menu also contains:
 | --- | --- | --- |
 | **Color picker…** | Color picker | Opens the full color picker in an editor tab |
 | **Colore casuale** | Random color | Applies a random color, avoiding hues you used recently |
+| **Colori per branch…** | Colors per branch | Opens the menu to edit the [branch color rules](#edit-the-rules-from-a-menu) |
+| **☑ Consumo Claude** | Claude usage | Checkbox: shows or hides the [Claude usage counters](#claude-usage-counters) in every window |
 | **Rimuovi colore** | Remove color | Restores the theme colors for this window (shown only when a color is set) |
 | **Recenti** | Recent | Your recently used custom colors |
 | **Predefiniti** | Presets | The 12 built-in colors |
@@ -159,6 +162,26 @@ Your entries are merged with the defaults. Rules are matched in order, defaults 
 
 ---
 
+## Claude usage counters
+
+If you are logged in to [Claude Code](https://claude.com/claude-code) with a Claude plan, two counters appear next to the 🎨 button:
+
+| Counter | Meaning |
+| --- | --- |
+| `◔ 36% · 18:50` | 5-hour session: share used, and when it resets |
+| `W ◔ 37% · mar 01:00` | Week: share used, and when it resets |
+
+A counter turns red from 90%. It shows `?` when the last reading is over an hour old or from before a reset; the tooltip says when it was read and why the update failed.
+
+- Usage is read every 10 minutes, once for all windows.
+- VSColor reads Claude Code's login from `~/.claude/.credentials.json` (or `CLAUDE_CONFIG_DIR`) and sends the token only to `api.anthropic.com`. It never stores, changes or renews it: an expired login is renewed the next time you use Claude Code.
+- With no such file, nothing is shown. This includes macOS when Claude Code keeps its login in the Keychain.
+- The endpoint is not documented by Anthropic and may change.
+
+To turn the counters on or off, click 🎨 and choose **Consumo Claude**, or change `vscolor.showClaudeUsage` in the settings.
+
+---
+
 ## Commands
 
 Open the Command Palette (`Ctrl+Shift+P`) and type `VSColor`:
@@ -194,6 +217,7 @@ Command IDs: `vscolor.pick`, `vscolor.openPicker`, `vscolor.random`, `vscolor.cl
 | `vscolor.activityBar` | `true` | Color the activity bar (the vertical icon bar) |
 | `vscolor.statusBar` | `true` | Color the status bar |
 | `vscolor.showStatusBarItem` | `true` | Show the 🎨 button in the status bar |
+| `vscolor.showClaudeUsage` | `true` | Show the [Claude usage counters](#claude-usage-counters) in the status bar |
 | `vscolor.branchColors` | see [defaults](#default-rules) | Branch pattern → color. `*` is a wildcard, first match wins, `null` turns a default off |
 | `vscolor.branchElements` | `["statusBar"]` | Which parts take the branch color: `titleBar`, `activityBar`, `statusBar` |
 | `vscolor.color` | — | The color of this window. VSColor sets it for you, and it's only read from workspace settings. |
@@ -246,6 +270,8 @@ Recently used colors are stored in VS Code's global extension storage and shared
 ```text
 vscolor/
 ├─ extension.js      # extension logic: commands, quick menu, settings writes
+├─ usage.js          # Claude plan usage: login, request, shared cache
+├─ usage.test.js     # self-check: node usage.test.js
 ├─ media/
 │  ├─ picker.js      # color picker webview (HSV picker, swatches)
 │  └─ picker.css     # picker styles (uses VS Code theme variables)

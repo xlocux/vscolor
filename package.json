@@ -2,7 +2,7 @@
   "name": "vscolor",
   "displayName": "VSColor",
   "description": "Colora ogni finestra di VS Code (barra del titolo, activity bar, status bar) per distinguerle a colpo d'occhio.",
-  "version": "0.2.0",
+  "version": "0.3.1",
   "publisher": "local",
   "license": "MIT",
   "repository": {
@@ -117,6 +117,11 @@
           "type": "boolean",
           "default": true,
           "description": "Mostra il pulsante VSColor nella status bar."
+        },
+        "vscolor.showClaudeUsage": {
+          "type": "boolean",
+          "default": true,
+          "description": "Mostra nella status bar il consumo del piano Claude (sessione di 5 ore e settimana). Usa il login di Claude Code su questo computer; senza login non compare nulla."
         }
       }
     }
